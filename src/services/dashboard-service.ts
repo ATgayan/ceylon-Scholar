@@ -91,9 +91,9 @@ export async function getDashboardData(): Promise<DashboardData> {
     supabase
       .from("questions")
       .select(
-        "id, question_set_id, question_number, order_index, question_text_en, question_text_si, question_type, marks, image_path, created_at, question_sets(id, title_en, set_type, year, subject_id)"
+        "id, question_set_id, question_number, question_en, question_si, question_type, marks, image_path, question_sets(id, title_en, set_type, year, subject_id)"
       )
-      .order("created_at", { ascending: false })
+      .order("question_number", { ascending: false })
       .limit(6),
     supabase
       .from("notes")

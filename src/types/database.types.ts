@@ -29,8 +29,8 @@ export interface QuestionSet {
   title_si: string | null;
   exam_type: string;
   year: number | null;
-  paper_number: string | null;
-  grade_level: string | null;
+  paper_number: number | null;
+  grade_level: number | null;
   is_published: boolean;
   created_at: string;
   updated_at?: string | null;
@@ -44,34 +44,29 @@ export interface QuestionOption {
   id: string;
   question_id: string;
   option_key: OptionKey;
-  option_text_en: string;
-  option_text_si: string | null;
-  is_correct: boolean;
-  order_index: number;
+  option_en: string;
+  option_si: string | null;
 }
 
 export interface QuestionAnswer {
-  id: string;
   question_id: string;
+  correct_option_key: OptionKey | null;
   accepted_answer_en: string | null;
   accepted_answer_si: string | null;
   explanation_en: string | null;
   explanation_si: string | null;
-  updated_at?: string | null;
 }
 
 export interface Question {
   id: string;
   question_set_id: string;
   question_number: number;
-  order_index: number;
-  question_text_en: string;
-  question_text_si: string | null;
+  question_en: string;
+  question_si: string | null;
   question_type: QuestionType;
   marks: number;
   image_path: string | null;
-  created_at: string;
-  updated_at?: string | null;
+  created_at?: string | null;
   // Joined relations (optional)
   question_options?: QuestionOption[];
   question_answers?: QuestionAnswer[] | QuestionAnswer | null;

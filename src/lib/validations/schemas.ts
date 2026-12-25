@@ -58,17 +58,15 @@ export const paperSchema = z
       .nullable()
       .optional(),
     paper_number: z
-      .string()
-      .trim()
-      .max(60, "Paper number is too long.")
-      .optional()
-      .or(z.literal("")),
+      .number()
+      .int("Paper number must be a whole number.")
+      .nullable()
+      .optional(),
     grade_level: z
-      .string()
-      .trim()
-      .max(60, "Grade level is too long.")
-      .optional()
-      .or(z.literal("")),
+      .number()
+      .int("Grade level must be a whole number.")
+      .nullable()
+      .optional(),
     is_published: z.boolean(),
   })
   .superRefine((data, ctx) => {
@@ -86,10 +84,9 @@ export type PaperInput = z.infer<typeof paperSchema>;
 export const questionOptionSchema = z.object({
   id: z.string().optional(),
   option_key: z.enum(["A", "B", "C", "D", "E"]),
-  option_text_en: z.string().trim(),
-  option_text_si: z.string().trim().optional().or(z.literal("")),
+  option_en: z.string().trim(),
+  option_si: z.string().trim().optional().or(z.literal("")),
   is_correct: z.boolean(),
-  order_index: z.number().int().min(0),
 });
 
 export const questionSchema = z
@@ -100,12 +97,11 @@ export const questionSchema = z
       .number()
       .int("Question number must be a whole number.")
       .min(1, "Question number must be at least 1."),
-    order_index: z.number().int().min(0),
-    question_text_en: z
+    question_en: z
       .string()
       .trim()
       .min(2, "English question text is required."),
-    question_text_si: z.string().trim().optional().or(z.literal("")),
+    question_si: z.string().trim().optional().or(z.literal("")),
     question_type: z.enum(["mcq", "short_answer", "essay"]),
     marks: z
       .number()
@@ -122,7 +118,7 @@ export const questionSchema = z
     if (data.question_type === "mcq") {
       const options = data.options ?? [];
       const filledOptions = options.filter(
-        (opt) => opt.option_text_en.trim().length > 0 || (opt.option_text_si?.trim().length ?? 0) > 0
+        (opt) => opt.option_en.trim().length > 0 || (opt.option_si?.trim().length ?? 0) > 0
       );
       if (filledOptions.length < 2) {
         ctx.addIssue({

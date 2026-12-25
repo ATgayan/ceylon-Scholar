@@ -278,7 +278,7 @@ async function DashboardContent() {
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-slate-800">
-                        Q{q.question_number}. {q.question_text_en}
+                        Q{q.question_number}. {q.question_en}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-slate-500">
                         {q.subject_code ? `[${q.subject_code}] ` : ""}

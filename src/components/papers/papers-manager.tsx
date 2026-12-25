@@ -94,8 +94,8 @@ export function PapersManager({
       title_si: "",
       exam_type: "AL",
       year: setType === "past" ? new Date().getFullYear() - 1 : null,
-      paper_number: "Paper I",
-      grade_level: "Grade 12-13 (A/L)",
+      paper_number: 1,
+      grade_level: 13,
       is_published: false,
     },
   });
@@ -123,8 +123,8 @@ export function PapersManager({
       title_si: "",
       exam_type: "AL",
       year: setType === "past" ? new Date().getFullYear() - 1 : null,
-      paper_number: "Paper I",
-      grade_level: "Grade 12-13 (A/L)",
+      paper_number: 1,
+      grade_level: 13,
       is_published: false,
     });
     setFormOpen(true);
@@ -139,8 +139,8 @@ export function PapersManager({
       title_si: paper.title_si ?? "",
       exam_type: paper.exam_type,
       year: paper.year,
-      paper_number: paper.paper_number ?? "",
-      grade_level: paper.grade_level ?? "",
+      paper_number: paper.paper_number ?? 1,
+      grade_level: paper.grade_level ?? 13,
       is_published: paper.is_published,
     });
     setFormOpen(true);
@@ -209,16 +209,25 @@ export function PapersManager({
           )}
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <span>{row.original.exam_type}</span>
-            {row.original.paper_number && (
+            {row.original.paper_number !== null && (
               <>
                 <span>•</span>
-                <span>{row.original.paper_number}</span>
+                <span>
+                  {row.original.paper_number === 1
+                    ? "MCQ Paper"
+                    : `Paper ${row.original.paper_number}`}
+                </span>
               </>
             )}
-            {row.original.grade_level && (
+            {row.original.grade_level !== null && (
               <>
                 <span>•</span>
-                <span>{row.original.grade_level}</span>
+                <span>
+                  {row.original.grade_level === 12 ||
+                  row.original.grade_level === 13
+                    ? "A/L"
+                    : `Grade ${row.original.grade_level}`}
+                </span>
               </>
             )}
           </div>
@@ -525,9 +534,13 @@ export function PapersManager({
                 <Label htmlFor="paper_number">Paper Number</Label>
                 <SelectField
                   id="paper_number"
-                  {...form.register("paper_number")}
-                  placeholder="Select paper"
-                  options={PAPER_NUMBERS.map((p) => ({ value: p, label: p }))}
+                  {...form.register("paper_number", {
+                    setValueAs: (v) => (v === "" || v == null ? null : Number(v)),
+                  })}
+                  options={PAPER_NUMBERS.map((p) => ({
+                    value: String(p.value),
+                    label: p.label,
+                  }))}
                 />
               </div>
 
@@ -535,9 +548,13 @@ export function PapersManager({
                 <Label htmlFor="grade_level">Grade Level</Label>
                 <SelectField
                   id="grade_level"
-                  {...form.register("grade_level")}
-                  placeholder="Select grade"
-                  options={GRADE_LEVELS.map((g) => ({ value: g, label: g }))}
+                  {...form.register("grade_level", {
+                    setValueAs: (v) => (v === "" || v == null ? null : Number(v)),
+                  })}
+                  options={GRADE_LEVELS.map((g) => ({
+                    value: String(g.value),
+                    label: g.label,
+                  }))}
                 />
               </div>
             </div>

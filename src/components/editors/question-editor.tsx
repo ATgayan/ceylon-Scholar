@@ -49,19 +49,17 @@ import {
 
 interface OptionDraft {
   option_key: OptionKey;
-  option_text_en: string;
-  option_text_si: string;
+  option_en: string;
+  option_si: string;
   is_correct: boolean;
-  order_index: number;
 }
 
 interface QuestionDraft {
   id?: string;
   question_set_id: string;
   question_number: number;
-  order_index: number;
-  question_text_en: string;
-  question_text_si: string;
+  question_en: string;
+  question_si: string;
   question_type: QuestionType;
   marks: number;
   image_path: string | null;
@@ -75,23 +73,22 @@ interface QuestionDraft {
 function emptyOptions(): OptionDraft[] {
   return OPTION_KEYS.map((key, idx) => ({
     option_key: key,
-    option_text_en: "",
-    option_text_si: "",
+    option_en: "",
+    option_si: "",
     is_correct: idx === 0,
-    order_index: idx,
   }));
 }
 
 function toDraft(q: QuestionFull): QuestionDraft {
   const existingByKey = new Map(q.options.map((o) => [o.option_key, o]));
-  const options: OptionDraft[] = OPTION_KEYS.map((key, idx) => {
+  const correctKey = q.answer?.correct_option_key ?? null;
+  const options: OptionDraft[] = OPTION_KEYS.map((key) => {
     const found = existingByKey.get(key);
     return {
       option_key: key,
-      option_text_en: found?.option_text_en ?? "",
-      option_text_si: found?.option_text_si ?? "",
-      is_correct: found?.is_correct ?? false,
-      order_index: idx,
+      option_en: found?.option_en ?? "",
+      option_si: found?.option_si ?? "",
+      is_correct: correctKey === key,
     };
   });
   if (q.question_type === "mcq" && !options.some((o) => o.is_correct)) {
@@ -102,9 +99,8 @@ function toDraft(q: QuestionFull): QuestionDraft {
     id: q.id,
     question_set_id: q.question_set_id,
     question_number: q.question_number,
-    order_index: q.order_index,
-    question_text_en: q.question_text_en,
-    question_text_si: q.question_text_si ?? "",
+    question_en: q.question_en,
+    question_si: q.question_si ?? "",
     question_type: q.question_type,
     marks: q.marks,
     image_path: q.image_path ?? null,
@@ -119,15 +115,12 @@ function toDraft(q: QuestionFull): QuestionDraft {
 function createBlankDraft(paperId: string, list: QuestionFull[]): QuestionDraft {
   const nextNum =
     list.length > 0 ? Math.max(...list.map((q) => q.question_number)) + 1 : 1;
-  const nextOrder =
-    list.length > 0 ? Math.max(...list.map((q) => q.order_index)) + 1 : 0;
 
   return {
     question_set_id: paperId,
     question_number: nextNum,
-    order_index: nextOrder,
-    question_text_en: "",
-    question_text_si: "",
+    question_en: "",
+    question_si: "",
     question_type: "mcq",
     marks: 1,
     image_path: null,
@@ -263,7 +256,7 @@ export function QuestionWorkspace({
         return next;
       }
       const next = [...prev, saved].sort(
-        (a, b) => a.order_index - b.order_index || a.question_number - b.question_number
+        (a, b) => a.question_number - b.question_number
       );
       setActiveIndex(next.findIndex((q) => q.id === saved.id));
       return next;
@@ -460,7 +453,7 @@ export function QuestionWorkspace({
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-xs font-medium text-slate-800">
-                          {q.question_text_en}
+                          {q.question_en}
                         </p>
                         <div className="mt-1.5 flex items-center gap-1.5">
                           <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
@@ -638,9 +631,9 @@ export function QuestionWorkspace({
                       id="q_en"
                       rows={3}
                       placeholder="Enter the question in English..."
-                      value={draft.question_text_en}
+                      value={draft.question_en}
                       onChange={(e) =>
-                        updateDraft({ question_text_en: e.target.value })
+                        updateDraft({ question_en: e.target.value })
                       }
                     />
                   </div>
@@ -650,9 +643,9 @@ export function QuestionWorkspace({
                       id="q_si"
                       rows={3}
                       placeholder="ප්‍රශ්නය සිංහලෙන් ඇතුළත් කරන්න..."
-                      value={draft.question_text_si}
+                      value={draft.question_si}
                       onChange={(e) =>
-                        updateDraft({ question_text_si: e.target.value })
+                        updateDraft({ question_si: e.target.value })
                       }
                     />
                   </div>
@@ -724,19 +717,19 @@ export function QuestionWorkspace({
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <Input
                               placeholder={`Option ${opt.option_key} (English)`}
-                              value={opt.option_text_en}
+                              value={opt.option_en}
                               onChange={(e) =>
                                 updateOption(opt.option_key, {
-                                  option_text_en: e.target.value,
+                                  option_en: e.target.value,
                                 })
                               }
                             />
                             <Input
                               placeholder={`විකල්පය ${opt.option_key} (සිංහල)`}
-                              value={opt.option_text_si}
+                              value={opt.option_si}
                               onChange={(e) =>
                                 updateOption(opt.option_key, {
-                                  option_text_si: e.target.value,
+                                  option_si: e.target.value,
                                 })
                               }
                             />
@@ -837,11 +830,11 @@ export function QuestionWorkspace({
               </div>
               <div className="space-y-1 rounded-lg bg-slate-50 p-4">
                 <p className="whitespace-pre-wrap text-sm font-medium text-slate-900">
-                  {draft.question_text_en || "(No English question text yet)"}
+                  {draft.question_en || "(No English question text yet)"}
                 </p>
-                {draft.question_text_si && (
+                {draft.question_si && (
                   <p className="whitespace-pre-wrap pt-2 text-sm text-slate-700">
-                    {draft.question_text_si}
+                    {draft.question_si}
                   </p>
                 )}
               </div>
@@ -856,7 +849,7 @@ export function QuestionWorkspace({
               {draft.question_type === "mcq" ? (
                 <div className="space-y-2">
                   {draft.options
-                    .filter((o) => o.option_text_en || o.option_text_si)
+                    .filter((o) => o.option_en || o.option_si)
                     .map((o) => (
                       <div
                         key={o.option_key}
@@ -868,9 +861,9 @@ export function QuestionWorkspace({
                       >
                         <span className="font-semibold">({o.option_key})</span>
                         <div className="flex-1">
-                          <p>{o.option_text_en}</p>
-                          {o.option_text_si && (
-                            <p className="text-xs text-slate-600">{o.option_text_si}</p>
+                          <p>{o.option_en}</p>
+                          {o.option_si && (
+                            <p className="text-xs text-slate-600">{o.option_si}</p>
                           )}
                         </div>
                         {o.is_correct && (

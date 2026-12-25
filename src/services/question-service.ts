@@ -16,10 +16,21 @@ export interface QuestionFull extends Question {
   answer: QuestionAnswer | null;
 }
 
+function formatDbError(error: {
+  code?: string;
+  message?: string;
+  hint?: string | null;
+}) {
+  const parts = [error.message || "Database query failed."];
+  if (error.code) parts.push(`[${error.code}]`);
+  if (error.hint) parts.push(`Hint: ${error.hint}`);
+  return new Error(parts.join(" "));
+}
+
 function normalizeQuestion(raw: Record<string, unknown>): QuestionFull {
   const options = Array.isArray(raw.question_options)
-    ? ([...raw.question_options] as QuestionOption[]).sort(
-        (a, b) => a.order_index - b.order_index
+    ? ([...raw.question_options] as QuestionOption[]).sort((a, b) =>
+        a.option_key.localeCompare(b.option_key)
       )
     : [];
   const answerRaw = raw.question_answers;
@@ -44,14 +55,11 @@ export async function listQuestionsForPaper(
   const { supabase } = await requireAdminAction();
   const { data, error } = await supabase
     .from("questions")
-    .select(
-      "id, question_set_id, question_number, order_index, question_text_en, question_text_si, question_type, marks, image_path, created_at, question_options(*), question_answers(*)"
-    )
+    .select("*, question_options(*), question_answers(*)")
     .eq("question_set_id", questionSetId)
-    .order("order_index", { ascending: true })
     .order("question_number", { ascending: true });
 
-  if (error) throw error;
+  if (error) throw formatDbError(error);
   return (data ?? []).map((row) => normalizeQuestion(row as Record<string, unknown>));
 }
 
@@ -84,10 +92,10 @@ export async function listQuestionsPaginated(filters: {
   let query = supabase
     .from("questions")
     .select(
-      "id, question_set_id, question_number, order_index, question_text_en, question_text_si, question_type, marks, image_path, created_at, question_options(*), question_answers(*), question_sets(id, title_en, set_type, year, subject_id)",
+      "*, question_options(*), question_answers(*), question_sets(id, title_en, set_type, year, subject_id)",
       { count: "exact" }
     )
-    .order("created_at", { ascending: false })
+    .order("question_number", { ascending: true })
     .range(from, to);
 
   if (filters.questionSetId && filters.questionSetId !== "all") {
@@ -102,11 +110,11 @@ export async function listQuestionsPaginated(filters: {
 
   if (filters.search?.trim()) {
     const s = filters.search.trim();
-    query = query.or(`question_text_en.ilike.%${s}%,question_text_si.ilike.%${s}%`);
+    query = query.or(`question_en.ilike.%${s}%,question_si.ilike.%${s}%`);
   }
 
   const { data, count, error } = await query;
-  if (error) throw error;
+  if (error) throw formatDbError(error);
 
   const total = count ?? 0;
   return {
@@ -132,9 +140,8 @@ export async function saveQuestionWithRelations(
       .insert({
         question_set_id: input.question_set_id,
         question_number: input.question_number,
-        order_index: input.order_index,
-        question_text_en: input.question_text_en,
-        question_text_si: input.question_text_si || null,
+        question_en: input.question_en,
+        question_si: input.question_si || null,
         question_type: input.question_type,
         marks: input.marks,
         image_path: input.image_path || null,
@@ -142,23 +149,22 @@ export async function saveQuestionWithRelations(
       .select()
       .single();
 
-    if (error || !data) throw error ?? new Error("Failed to create question.");
+    if (error || !data) throw error ? formatDbError(error) : new Error("Failed to create question.");
     questionId = data.id;
   } else {
     const { error } = await supabase
       .from("questions")
       .update({
         question_number: input.question_number,
-        order_index: input.order_index,
-        question_text_en: input.question_text_en,
-        question_text_si: input.question_text_si || null,
+        question_en: input.question_en,
+        question_si: input.question_si || null,
         question_type: input.question_type,
         marks: input.marks,
         image_path: input.image_path || null,
       })
       .eq("id", questionId);
 
-    if (error) throw error;
+    if (error) throw formatDbError(error);
   }
 
   // Sync MCQ options cleanly
@@ -167,75 +173,62 @@ export async function saveQuestionWithRelations(
   if (input.question_type === "mcq" && input.options && input.options.length > 0) {
     const nonEmptyOptions = input.options.filter(
       (opt) =>
-        opt.option_text_en.trim().length > 0 ||
-        (opt.option_text_si?.trim().length ?? 0) > 0
+        opt.option_en.trim().length > 0 ||
+        (opt.option_si?.trim().length ?? 0) > 0
     );
 
-    const { error: optError } = await supabase.from("question_options").insert(
-      nonEmptyOptions.map((opt, idx) => ({
-        question_id: questionId,
-        option_key: opt.option_key,
-        option_text_en: opt.option_text_en,
-        option_text_si: opt.option_text_si || null,
-        is_correct: opt.is_correct,
-        order_index: idx,
-      }))
-    );
+    if (nonEmptyOptions.length > 0) {
+      const { error: optError } = await supabase.from("question_options").insert(
+        nonEmptyOptions.map((opt) => ({
+          question_id: questionId,
+          option_key: opt.option_key,
+          option_en: opt.option_en,
+          option_si: opt.option_si || null,
+        }))
+      );
 
-    if (optError) throw optError;
+      if (optError) throw formatDbError(optError);
+    }
   }
 
-  // Sync question_answers record (explanation for all types + accepted answer for short/essay)
+  // Sync question_answers record (correct_option_key for MCQ + accepted answer for short/essay + explanations)
   const correctOption =
     input.question_type === "mcq"
       ? (input.options ?? []).find((o) => o.is_correct)
       : undefined;
 
+  const correctOptionKey =
+    input.question_type === "mcq" ? (correctOption?.option_key ?? null) : null;
+
   const acceptedEn =
-    input.question_type === "mcq"
-      ? correctOption?.option_key ?? input.accepted_answer_en ?? null
-      : input.accepted_answer_en || null;
+    input.question_type === "mcq" ? null : input.accepted_answer_en || null;
 
   const acceptedSi =
-    input.question_type === "mcq"
-      ? correctOption?.option_text_si || null
-      : input.accepted_answer_si || null;
+    input.question_type === "mcq" ? null : input.accepted_answer_si || null;
 
   const hasAnswerData = Boolean(
-    acceptedEn ||
+    correctOptionKey ||
+      acceptedEn ||
       acceptedSi ||
       input.explanation_en?.trim() ||
       input.explanation_si?.trim()
   );
 
   if (hasAnswerData) {
-    const { data: existingAnswer } = await supabase
+    const { error: ansError } = await supabase
       .from("question_answers")
-      .select("id")
-      .eq("question_id", questionId)
-      .maybeSingle();
-
-    if (existingAnswer) {
-      const { error: ansError } = await supabase
-        .from("question_answers")
-        .update({
+      .upsert(
+        {
+          question_id: questionId,
+          correct_option_key: correctOptionKey,
           accepted_answer_en: acceptedEn,
           accepted_answer_si: acceptedSi,
           explanation_en: input.explanation_en || null,
           explanation_si: input.explanation_si || null,
-        })
-        .eq("question_id", questionId);
-      if (ansError) throw ansError;
-    } else {
-      const { error: ansError } = await supabase.from("question_answers").insert({
-        question_id: questionId,
-        accepted_answer_en: acceptedEn,
-        accepted_answer_si: acceptedSi,
-        explanation_en: input.explanation_en || null,
-        explanation_si: input.explanation_si || null,
-      });
-      if (ansError) throw ansError;
-    }
+        },
+        { onConflict: "question_id" }
+      );
+    if (ansError) throw formatDbError(ansError);
   } else {
     await supabase.from("question_answers").delete().eq("question_id", questionId);
   }
@@ -244,7 +237,7 @@ export async function saveQuestionWithRelations(
     action: isNew ? "created" : "updated",
     entity_type: "question",
     entity_id: questionId,
-    entity_title: `Q${input.question_number}: ${input.question_text_en.slice(0, 60)}`,
+    entity_title: `Q${input.question_number}: ${input.question_en.slice(0, 60)}`,
     metadata: {
       question_set_id: input.question_set_id,
       question_type: input.question_type,
@@ -253,9 +246,7 @@ export async function saveQuestionWithRelations(
 
   const { data: fresh, error: freshError } = await supabase
     .from("questions")
-    .select(
-      "id, question_set_id, question_number, order_index, question_text_en, question_text_si, question_type, marks, image_path, created_at, question_options(*), question_answers(*)"
-    )
+    .select("*, question_options(*), question_answers(*)")
     .eq("id", questionId)
     .single();
 
@@ -278,23 +269,21 @@ export async function duplicateQuestion(id: string): Promise<QuestionFull> {
 
   const { data: maxRow } = await supabase
     .from("questions")
-    .select("question_number, order_index")
+    .select("question_number")
     .eq("question_set_id", orig.question_set_id)
-    .order("order_index", { ascending: false })
+    .order("question_number", { ascending: false })
     .limit(1)
     .maybeSingle();
 
   const nextNum = (maxRow?.question_number ?? orig.question_number) + 1;
-  const nextOrder = (maxRow?.order_index ?? orig.order_index) + 1;
 
   const { data: copy, error: insertError } = await supabase
     .from("questions")
     .insert({
       question_set_id: orig.question_set_id,
       question_number: nextNum,
-      order_index: nextOrder,
-      question_text_en: `${orig.question_text_en} (Copy)`,
-      question_text_si: orig.question_text_si,
+      question_en: `${orig.question_en} (Copy)`,
+      question_si: orig.question_si,
       question_type: orig.question_type,
       marks: orig.marks,
       image_path: orig.image_path,
@@ -302,17 +291,15 @@ export async function duplicateQuestion(id: string): Promise<QuestionFull> {
     .select()
     .single();
 
-  if (insertError || !copy) throw insertError ?? new Error("Failed to duplicate question.");
+  if (insertError || !copy) throw insertError ? formatDbError(insertError) : new Error("Failed to duplicate question.");
 
   if (Array.isArray(orig.question_options) && orig.question_options.length > 0) {
     await supabase.from("question_options").insert(
       orig.question_options.map((opt: Record<string, unknown>) => ({
         question_id: copy.id,
         option_key: opt.option_key,
-        option_text_en: opt.option_text_en,
-        option_text_si: opt.option_text_si,
-        is_correct: opt.is_correct,
-        order_index: opt.order_index,
+        option_en: opt.option_en,
+        option_si: opt.option_si,
       }))
     );
   }
@@ -323,6 +310,7 @@ export async function duplicateQuestion(id: string): Promise<QuestionFull> {
   if (ans) {
     await supabase.from("question_answers").insert({
       question_id: copy.id,
+      correct_option_key: ans.correct_option_key,
       accepted_answer_en: ans.accepted_answer_en,
       accepted_answer_si: ans.accepted_answer_si,
       explanation_en: ans.explanation_en,
@@ -334,7 +322,7 @@ export async function duplicateQuestion(id: string): Promise<QuestionFull> {
     action: "duplicated",
     entity_type: "question",
     entity_id: copy.id,
-    entity_title: `Q${nextNum}: ${copy.question_text_en.slice(0, 60)}`,
+    entity_title: `Q${nextNum}: ${copy.question_en.slice(0, 60)}`,
   });
 
   const { data: fresh } = await supabase
@@ -352,14 +340,22 @@ export async function reorderQuestions(
 ): Promise<void> {
   const { supabase, admin } = await requireAdminAction();
 
+  // Two-pass update avoids unique (question_set_id, question_number) collisions
   await Promise.all(
     orderedIds.map((id, index) =>
       supabase
         .from("questions")
-        .update({
-          order_index: index,
-          question_number: index + 1,
-        })
+        .update({ question_number: 10000 + index })
+        .eq("id", id)
+        .eq("question_set_id", questionSetId)
+    )
+  );
+
+  await Promise.all(
+    orderedIds.map((id, index) =>
+      supabase
+        .from("questions")
+        .update({ question_number: index + 1 })
         .eq("id", id)
         .eq("question_set_id", questionSetId)
     )
@@ -377,7 +373,7 @@ export async function deleteQuestion(id: string): Promise<void> {
   const { supabase, admin } = await requireAdminAction();
   const { data: existing } = await supabase
     .from("questions")
-    .select("question_number, question_text_en")
+    .select("question_number, question_en")
     .eq("id", id)
     .maybeSingle();
 
@@ -387,14 +383,14 @@ export async function deleteQuestion(id: string): Promise<void> {
   ]);
 
   const { error } = await supabase.from("questions").delete().eq("id", id);
-  if (error) throw error;
+  if (error) throw formatDbError(error);
 
   await logAdminActivity(supabase, admin, {
     action: "deleted",
     entity_type: "question",
     entity_id: id,
     entity_title: existing
-      ? `Q${existing.question_number}: ${existing.question_text_en.slice(0, 50)}`
+      ? `Q${existing.question_number}: ${existing.question_en.slice(0, 50)}`
       : id,
   });
 }

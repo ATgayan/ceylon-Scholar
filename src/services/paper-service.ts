@@ -156,8 +156,8 @@ export async function createPaper(input: PaperInput): Promise<QuestionSet> {
       title_si: input.title_si || null,
       exam_type: input.exam_type,
       year: typeof input.year === "number" ? input.year : null,
-      paper_number: input.paper_number || null,
-      grade_level: input.grade_level || null,
+      paper_number: typeof input.paper_number === "number" ? input.paper_number : 1,
+      grade_level: typeof input.grade_level === "number" ? input.grade_level : null,
       is_published: input.is_published,
     })
     .select()
@@ -187,8 +187,8 @@ export async function updatePaper(id: string, input: PaperInput): Promise<Questi
       title_si: input.title_si || null,
       exam_type: input.exam_type,
       year: typeof input.year === "number" ? input.year : null,
-      paper_number: input.paper_number || null,
-      grade_level: input.grade_level || null,
+      paper_number: typeof input.paper_number === "number" ? input.paper_number : 1,
+      grade_level: typeof input.grade_level === "number" ? input.grade_level : null,
       is_published: input.is_published,
     })
     .eq("id", id)
@@ -271,7 +271,7 @@ export async function duplicatePaper(id: string): Promise<QuestionSet> {
     .from("questions")
     .select("*, question_options(*), question_answers(*)")
     .eq("question_set_id", id)
-    .order("order_index", { ascending: true });
+    .order("question_number", { ascending: true });
 
   for (const q of origQuestions ?? []) {
     const { data: newQ } = await supabase
@@ -279,9 +279,8 @@ export async function duplicatePaper(id: string): Promise<QuestionSet> {
       .insert({
         question_set_id: copy.id,
         question_number: q.question_number,
-        order_index: q.order_index,
-        question_text_en: q.question_text_en,
-        question_text_si: q.question_text_si,
+        question_en: q.question_en,
+        question_si: q.question_si,
         question_type: q.question_type,
         marks: q.marks,
         image_path: q.image_path,
@@ -296,10 +295,8 @@ export async function duplicatePaper(id: string): Promise<QuestionSet> {
         q.question_options.map((opt: Record<string, unknown>) => ({
           question_id: newQ.id,
           option_key: opt.option_key,
-          option_text_en: opt.option_text_en,
-          option_text_si: opt.option_text_si,
-          is_correct: opt.is_correct,
-          order_index: opt.order_index,
+          option_en: opt.option_en,
+          option_si: opt.option_si,
         }))
       );
     }
@@ -310,6 +307,7 @@ export async function duplicatePaper(id: string): Promise<QuestionSet> {
     if (ans) {
       await supabase.from("question_answers").insert({
         question_id: newQ.id,
+        correct_option_key: ans.correct_option_key,
         accepted_answer_en: ans.accepted_answer_en,
         accepted_answer_si: ans.accepted_answer_si,
         explanation_en: ans.explanation_en,

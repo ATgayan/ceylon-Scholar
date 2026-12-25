@@ -9,18 +9,7 @@ export const EXAM_TYPES = [
   { value: "Other", label: "Other" },
 ] as const;
 
-export const GRADE_LEVELS = [
-  "Grade 12",
-  "Grade 13",
-  "Grade 12-13 (A/L)",
-  "Grade 10",
-  "Grade 11",
-  "Grade 10-11 (O/L)",
-  "Grade 9",
-  "Grade 8",
-  "Grade 7",
-  "Grade 6",
-] as const;
+export const GRADE_LEVELS = [{ value: 13, label: "A/L" }] as const;
 
 export const SET_TYPE_LABELS: Record<SetType, string> = {
   past: "Past Paper",
@@ -33,14 +22,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   essay: "Essay",
 };
 
-export const PAPER_NUMBERS = [
-  "Paper I",
-  "Paper II",
-  "Paper I (MCQ)",
-  "Paper II (Structured & Essay)",
-  "Part A",
-  "Part B",
-] as const;
+export const PAPER_NUMBERS = [{ value: 1, label: "MCQ Paper" }] as const;
 
 export const SRI_LANKA_PROVINCES = [
   "Western",
