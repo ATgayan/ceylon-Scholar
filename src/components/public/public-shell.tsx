@@ -205,7 +205,9 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-slate-100 pt-6 text-xs text-slate-400 sm:flex-row">
-            <p>© {new Date().getFullYear()} Ceylon Scholar. All rights reserved.</p>
+           <p>
+  © {new Date("2026-01-01").getFullYear()} Ceylon Scholar. All rights reserved.
+</p>
             <p>Built for Sri Lankan Students</p>
           </div>
         </div>
