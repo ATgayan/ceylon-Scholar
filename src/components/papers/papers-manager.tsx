@@ -36,6 +36,8 @@ import type {
 import {
   EXAM_TYPES,
   GRADE_LEVELS,
+  PAPER_MEDIUMS,
+  PAPER_MEDIUM_LABELS,
   PAPER_NUMBERS,
   YEARS,
 } from "@/lib/utils/constants";
@@ -90,6 +92,7 @@ export function PapersManager({
     defaultValues: {
       subject_id: subjects[0]?.id ?? "",
       set_type: setType,
+      medium: "en",
       title_en: "",
       title_si: "",
       exam_type: "AL",
@@ -119,6 +122,7 @@ export function PapersManager({
     form.reset({
       subject_id: subjects[0]?.id ?? "",
       set_type: setType,
+      medium: "en",
       title_en: "",
       title_si: "",
       exam_type: "AL",
@@ -135,6 +139,7 @@ export function PapersManager({
     form.reset({
       subject_id: paper.subject_id,
       set_type: paper.set_type,
+      medium: paper.medium ?? "en",
       title_en: paper.title_en,
       title_si: paper.title_si ?? "",
       exam_type: paper.exam_type,
@@ -208,6 +213,9 @@ export function PapersManager({
             <p className="text-xs text-slate-500">{row.original.title_si}</p>
           )}
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+              {PAPER_MEDIUM_LABELS[row.original.medium ?? "en"]}
+            </Badge>
             <span>{row.original.exam_type}</span>
             {row.original.paper_number !== null && (
               <>
@@ -452,7 +460,7 @@ export function PapersManager({
 
           <form onSubmit={form.handleSubmit(onSave)} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5 sm:col-span-2">
+              <div className="space-y-1.5">
                 <Label htmlFor="subject_id">Subject *</Label>
                 <SelectField
                   id="subject_id"
@@ -469,8 +477,22 @@ export function PapersManager({
                 )}
               </div>
 
+              <div className="space-y-1.5">
+                <Label htmlFor="medium">Medium *</Label>
+                <SelectField
+                  id="medium"
+                  {...form.register("medium")}
+                  options={PAPER_MEDIUMS.map((m) => ({
+                    value: m.value,
+                    label: m.label,
+                  }))}
+                />
+              </div>
+
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="title_en">English Title *</Label>
+                <Label htmlFor="title_en">
+                  English Title {form.watch("medium") === "en" ? "*" : "(Optional)"}
+                </Label>
                 <Input
                   id="title_en"
                   placeholder={
@@ -488,12 +510,19 @@ export function PapersManager({
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="title_si">Sinhala Title</Label>
+                <Label htmlFor="title_si">
+                  Sinhala Title {form.watch("medium") === "si" ? "*" : "(Optional)"}
+                </Label>
                 <Input
                   id="title_si"
                   placeholder="e.g. 2023 උ/පෙළ භෞතික විද්‍යාව I පත්‍රය"
                   {...form.register("title_si")}
                 />
+                {form.formState.errors.title_si && (
+                  <p className="text-xs text-red-600">
+                    {form.formState.errors.title_si.message}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">

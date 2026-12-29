@@ -38,11 +38,13 @@ export const paperSchema = z
   .object({
     subject_id: z.string().uuid("Please select a valid subject."),
     set_type: z.enum(["past", "model"]),
+    medium: z.enum(["si", "en"]),
     title_en: z
       .string()
       .trim()
-      .min(3, "English title must be at least 3 characters.")
-      .max(200, "English title is too long."),
+      .max(200, "English title is too long.")
+      .optional()
+      .or(z.literal("")),
     title_si: z
       .string()
       .trim()
@@ -70,6 +72,22 @@ export const paperSchema = z
     is_published: z.boolean(),
   })
   .superRefine((data, ctx) => {
+    const hasEn = (data.title_en?.trim().length ?? 0) >= 3;
+    const hasSi = (data.title_si?.trim().length ?? 0) >= 3;
+    if (data.medium === "en" && !hasEn) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["title_en"],
+        message: "English title must be at least 3 characters.",
+      });
+    }
+    if (data.medium === "si" && !hasSi && !hasEn) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["title_si"],
+        message: "Sinhala title must be at least 3 characters.",
+      });
+    }
     if (data.set_type === "past" && (!data.year || typeof data.year !== "number")) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -97,10 +115,7 @@ export const questionSchema = z
       .number()
       .int("Question number must be a whole number.")
       .min(1, "Question number must be at least 1."),
-    question_en: z
-      .string()
-      .trim()
-      .min(2, "English question text is required."),
+    question_en: z.string().trim().optional().or(z.literal("")),
     question_si: z.string().trim().optional().or(z.literal("")),
     question_type: z.enum(["mcq", "short_answer", "essay"]),
     marks: z
@@ -115,6 +130,15 @@ export const questionSchema = z
     explanation_si: z.string().trim().optional().or(z.literal("")),
   })
   .superRefine((data, ctx) => {
+    const hasEn = (data.question_en?.trim().length ?? 0) >= 2;
+    const hasSi = (data.question_si?.trim().length ?? 0) >= 2;
+    if (!hasEn && !hasSi) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["question_en"],
+        message: "Question text is required (at least 2 characters).",
+      });
+    }
     if (data.question_type === "mcq") {
       const options = data.options ?? [];
       const filledOptions = options.filter(
@@ -139,6 +163,16 @@ export const questionSchema = z
   });
 
 export type QuestionInput = z.infer<typeof questionSchema>;
+
+export const bulkQuestionsSchema = z.object({
+  question_set_id: z.string().uuid("A valid paper is required."),
+  questions: z
+    .array(questionSchema)
+    .min(1, "Provide at least one question to submit.")
+    .max(200, "You can submit up to 200 questions at one time."),
+});
+
+export type BulkQuestionsInput = z.infer<typeof bulkQuestionsSchema>;
 
 export const noteSchema = z.object({
   subject_id: z.string().uuid("Please select a valid subject."),

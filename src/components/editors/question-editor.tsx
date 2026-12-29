@@ -10,8 +10,10 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  FileJson,
   HelpCircle,
   Loader2,
+  PenLine,
   Plus,
   Save,
   Trash2,
@@ -19,6 +21,7 @@ import {
 import { toast } from "sonner";
 import type {
   OptionKey,
+  PaperMedium,
   QuestionSet,
   QuestionType,
   Subject,
@@ -30,13 +33,18 @@ import {
   reorderQuestionsAction,
   saveQuestionAction,
 } from "@/app/actions/content-actions";
-import { OPTION_KEYS, QUESTION_TYPE_LABELS } from "@/lib/utils/constants";
+import {
+  OPTION_KEYS,
+  PAPER_MEDIUM_LABELS,
+  QUESTION_TYPE_LABELS,
+} from "@/lib/utils/constants";
 import { getPublicStorageUrl } from "@/lib/utils/cn";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { EmptyState, PageHeader, SelectField } from "@/components/ui/data-display";
 import { ImageUpload } from "@/components/forms/image-upload";
+import { QuestionJsonImporter } from "@/components/editors/question-json-importer";
 import {
   ConfirmDialog,
   Modal,
@@ -138,7 +146,10 @@ export function QuestionWorkspace({
   selectedPaperId,
   initialQuestions,
 }: {
-  papers: Pick<QuestionSet, "id" | "title_en" | "set_type" | "year" | "subject_id">[];
+  papers: Pick<
+    QuestionSet,
+    "id" | "title_en" | "title_si" | "set_type" | "medium" | "year" | "subject_id"
+  >[];
   subjects: Pick<Subject, "id" | "code" | "name_en">[];
   selectedPaperId: string;
   initialQuestions: QuestionFull[];
@@ -154,6 +165,7 @@ export function QuestionWorkspace({
     return createBlankDraft(selectedPaperId, []);
   });
   const [isDirty, setIsDirty] = React.useState(false);
+  const [entryMode, setEntryMode] = React.useState<"manual" | "json">("manual");
   const [saving, setSaving] = React.useState(false);
   const [reordering, setReordering] = React.useState(false);
   const [previewOpen, setPreviewOpen] = React.useState(false);
@@ -217,8 +229,9 @@ export function QuestionWorkspace({
   };
 
   const selectQuestion = (idx: number) => {
-    if (idx === activeIndex && draft?.id) return;
+    if (idx === activeIndex && draft?.id && entryMode === "manual") return;
     if (!confirmDiscardIfDirty()) return;
+    setEntryMode("manual");
     setActiveIndex(idx);
     setDraft(toDraft(questions[idx]));
     setIsDirty(false);
@@ -227,9 +240,33 @@ export function QuestionWorkspace({
   const startNewQuestion = () => {
     if (!selectedPaperId) return;
     if (!confirmDiscardIfDirty()) return;
+    setEntryMode("manual");
     setActiveIndex(-1);
     setDraft(createBlankDraft(selectedPaperId, questions));
     setIsDirty(false);
+  };
+
+  const switchMode = (mode: "manual" | "json") => {
+    if (mode === entryMode) return;
+    if (mode === "json" && !confirmDiscardIfDirty()) return;
+    if (mode === "json") setIsDirty(false);
+    setEntryMode(mode);
+  };
+
+  const handleBulkImported = (created: QuestionFull[]) => {
+    if (created.length === 0) return;
+    setQuestions((prev) => {
+      const next = [...prev, ...created].sort(
+        (a, b) => a.question_number - b.question_number
+      );
+      const firstNewIdx = next.findIndex((q) => q.id === created[0].id);
+      setActiveIndex(firstNewIdx >= 0 ? firstNewIdx : 0);
+      return next;
+    });
+    setDraft(toDraft(created[0]));
+    setIsDirty(false);
+    setEntryMode("manual");
+    router.refresh();
   };
 
   const handleSave = async () => {
@@ -347,6 +384,7 @@ export function QuestionWorkspace({
   };
 
   const selectedPaper = papers.find((p) => p.id === selectedPaperId);
+  const medium: PaperMedium = selectedPaper?.medium === "si" ? "si" : "en";
   const previewImageUrl = getPublicStorageUrl("question-images", draft?.image_path);
 
   return (
@@ -356,10 +394,16 @@ export function QuestionWorkspace({
         description="Add, reorder, preview, and manage bilingual MCQ, Short Answer, and Essay questions."
         actions={
           selectedPaperId ? (
-            <Button onClick={startNewQuestion}>
-              <Plus className="h-4 w-4" />
-              Add Question
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" onClick={() => switchMode("json")}>
+                <FileJson className="h-4 w-4" />
+                JSON Bulk Submit
+              </Button>
+              <Button onClick={startNewQuestion}>
+                <Plus className="h-4 w-4" />
+                Add Question
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -384,9 +428,10 @@ export function QuestionWorkspace({
               }}
               options={papers.map((p) => {
                 const subj = subjectMap.get(p.subject_id);
+                const title = p.medium === "si" ? p.title_si || p.title_en : p.title_en;
                 return {
                   value: p.id,
-                  label: `[${p.set_type === "past" ? "Past" : "Model"}${p.year ? ` ${p.year}` : ""}] ${subj ? `${subj.code} · ` : ""}${p.title_en}`,
+                  label: `[${p.set_type === "past" ? "Past" : "Model"}${p.year ? ` ${p.year}` : ""} · ${PAPER_MEDIUM_LABELS[p.medium ?? "en"]}] ${subj ? `${subj.code} · ` : ""}${title}`,
                 };
               })}
             />
@@ -396,6 +441,9 @@ export function QuestionWorkspace({
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <Badge variant={selectedPaper.set_type === "past" ? "default" : "info"}>
                 {selectedPaper.set_type === "past" ? "Past Paper" : "Model Paper"}
+              </Badge>
+              <Badge variant="secondary">
+                {PAPER_MEDIUM_LABELS[medium]} Medium
               </Badge>
               <Badge variant="outline">{questions.length} questions</Badge>
               {isDirty && <Badge variant="warning">Unsaved changes</Badge>}
@@ -453,7 +501,9 @@ export function QuestionWorkspace({
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-xs font-medium text-slate-800">
-                          {q.question_en}
+                          {medium === "si"
+                            ? q.question_si || q.question_en
+                            : q.question_en || q.question_si}
                         </p>
                         <div className="mt-1.5 flex items-center gap-1.5">
                           <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
@@ -494,9 +544,48 @@ export function QuestionWorkspace({
             </div>
           </Card>
 
-          {/* Right Panel: Question Editor */}
+          {/* Right Panel: Question Editor / JSON Bulk Import */}
           <Card className="lg:col-span-8">
-            {draft ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-slate-50/60 px-5 py-3">
+              <span className="text-xs font-medium text-slate-500">
+                Add / Submit Method
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => switchMode("manual")}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    entryMode === "manual"
+                      ? "bg-primary text-white shadow-xs"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <PenLine className="h-3.5 w-3.5" />
+                  Manual Method
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode("json")}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    entryMode === "json"
+                      ? "bg-primary text-white shadow-xs"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <FileJson className="h-3.5 w-3.5" />
+                  JSON Type Submit
+                </button>
+              </div>
+            </div>
+
+            {entryMode === "json" ? (
+              <QuestionJsonImporter
+                paperId={selectedPaperId}
+                medium={medium}
+                existingQuestions={questions}
+                onImported={handleBulkImported}
+              />
+            ) : draft ? (
               <CardContent className="space-y-5 p-5">
                 {/* Editor Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
@@ -623,32 +712,35 @@ export function QuestionWorkspace({
                   </div>
                 </div>
 
-                {/* Question Prompt EN & SI */}
+                {/* Question Prompt (Medium-filtered) */}
                 <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="q_en">Question Text (English) *</Label>
-                    <Textarea
-                      id="q_en"
-                      rows={3}
-                      placeholder="Enter the question in English..."
-                      value={draft.question_en}
-                      onChange={(e) =>
-                        updateDraft({ question_en: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="q_si">Question Text (Sinhala)</Label>
-                    <Textarea
-                      id="q_si"
-                      rows={3}
-                      placeholder="ප්‍රශ්නය සිංහලෙන් ඇතුළත් කරන්න..."
-                      value={draft.question_si}
-                      onChange={(e) =>
-                        updateDraft({ question_si: e.target.value })
-                      }
-                    />
-                  </div>
+                  {medium === "en" ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="q_en">Question Text (English) *</Label>
+                      <Textarea
+                        id="q_en"
+                        rows={3}
+                        placeholder="Enter the question in English..."
+                        value={draft.question_en}
+                        onChange={(e) =>
+                          updateDraft({ question_en: e.target.value })
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="q_si">Question Text (Sinhala) *</Label>
+                      <Textarea
+                        id="q_si"
+                        rows={3}
+                        placeholder="ප්‍රශ්නය සිංහලෙන් ඇතුළත් කරන්න..."
+                        value={draft.question_si}
+                        onChange={(e) =>
+                          updateDraft({ question_si: e.target.value })
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Optional Image Upload */}
@@ -714,25 +806,28 @@ export function QuestionWorkspace({
                             </label>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <Input
-                              placeholder={`Option ${opt.option_key} (English)`}
-                              value={opt.option_en}
-                              onChange={(e) =>
-                                updateOption(opt.option_key, {
-                                  option_en: e.target.value,
-                                })
-                              }
-                            />
-                            <Input
-                              placeholder={`විකල්පය ${opt.option_key} (සිංහල)`}
-                              value={opt.option_si}
-                              onChange={(e) =>
-                                updateOption(opt.option_key, {
-                                  option_si: e.target.value,
-                                })
-                              }
-                            />
+                          <div className="grid grid-cols-1 gap-2">
+                            {medium === "en" ? (
+                              <Input
+                                placeholder={`Option ${opt.option_key} (English)`}
+                                value={opt.option_en}
+                                onChange={(e) =>
+                                  updateOption(opt.option_key, {
+                                    option_en: e.target.value,
+                                  })
+                                }
+                              />
+                            ) : (
+                              <Input
+                                placeholder={`විකල්පය ${opt.option_key} (සිංහල)`}
+                                value={opt.option_si}
+                                onChange={(e) =>
+                                  updateOption(opt.option_key, {
+                                    option_si: e.target.value,
+                                  })
+                                }
+                              />
+                            )}
                           </div>
                         </div>
                       ))}
@@ -746,30 +841,33 @@ export function QuestionWorkspace({
                     <h3 className="text-sm font-semibold text-slate-900">
                       Model / Accepted Answer
                     </h3>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="ans_en">Accepted Answer (English)</Label>
-                      <Textarea
-                        id="ans_en"
-                        rows={3}
-                        placeholder="Provide the marking scheme or accepted answer in English..."
-                        value={draft.accepted_answer_en}
-                        onChange={(e) =>
-                          updateDraft({ accepted_answer_en: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="ans_si">Accepted Answer (Sinhala)</Label>
-                      <Textarea
-                        id="ans_si"
-                        rows={3}
-                        placeholder="පිළිගත් පිළිතුර සිංහලෙන් ඇතුළත් කරන්න..."
-                        value={draft.accepted_answer_si}
-                        onChange={(e) =>
-                          updateDraft({ accepted_answer_si: e.target.value })
-                        }
-                      />
-                    </div>
+                    {medium === "en" ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="ans_en">Accepted Answer (English)</Label>
+                        <Textarea
+                          id="ans_en"
+                          rows={3}
+                          placeholder="Provide the marking scheme or accepted answer in English..."
+                          value={draft.accepted_answer_en}
+                          onChange={(e) =>
+                            updateDraft({ accepted_answer_en: e.target.value })
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="ans_si">Accepted Answer (Sinhala)</Label>
+                        <Textarea
+                          id="ans_si"
+                          rows={3}
+                          placeholder="පිළිගත් පිළිතුර සිංහලෙන් ඇතුළත් කරන්න..."
+                          value={draft.accepted_answer_si}
+                          onChange={(e) =>
+                            updateDraft({ accepted_answer_si: e.target.value })
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -778,7 +876,7 @@ export function QuestionWorkspace({
                   <h3 className="text-sm font-semibold text-slate-900">
                     Answer Explanation
                   </h3>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {medium === "en" ? (
                     <div className="space-y-1.5">
                       <Label htmlFor="exp_en">Explanation (English)</Label>
                       <Textarea
@@ -791,6 +889,7 @@ export function QuestionWorkspace({
                         }
                       />
                     </div>
+                  ) : (
                     <div className="space-y-1.5">
                       <Label htmlFor="exp_si">Explanation (Sinhala)</Label>
                       <Textarea
@@ -803,7 +902,7 @@ export function QuestionWorkspace({
                         }
                       />
                     </div>
-                  </div>
+                  )}
                 </div>
               </CardContent>
             ) : null}
@@ -830,13 +929,10 @@ export function QuestionWorkspace({
               </div>
               <div className="space-y-1 rounded-lg bg-slate-50 p-4">
                 <p className="whitespace-pre-wrap text-sm font-medium text-slate-900">
-                  {draft.question_en || "(No English question text yet)"}
+                  {medium === "si"
+                    ? draft.question_si || "(සිංහල ප්‍රශ්න පෙළ තවම ඇතුළත් කර නැත)"
+                    : draft.question_en || "(No English question text yet)"}
                 </p>
-                {draft.question_si && (
-                  <p className="whitespace-pre-wrap pt-2 text-sm text-slate-700">
-                    {draft.question_si}
-                  </p>
-                )}
               </div>
               {previewImageUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -849,7 +945,9 @@ export function QuestionWorkspace({
               {draft.question_type === "mcq" ? (
                 <div className="space-y-2">
                   {draft.options
-                    .filter((o) => o.option_en || o.option_si)
+                    .filter((o) =>
+                      medium === "si" ? Boolean(o.option_si) : Boolean(o.option_en)
+                    )
                     .map((o) => (
                       <div
                         key={o.option_key}
@@ -861,10 +959,7 @@ export function QuestionWorkspace({
                       >
                         <span className="font-semibold">({o.option_key})</span>
                         <div className="flex-1">
-                          <p>{o.option_en}</p>
-                          {o.option_si && (
-                            <p className="text-xs text-slate-600">{o.option_si}</p>
-                          )}
+                          <p>{medium === "si" ? o.option_si : o.option_en}</p>
                         </div>
                         {o.is_correct && (
                           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
@@ -878,31 +973,21 @@ export function QuestionWorkspace({
                     Accepted Answer
                   </p>
                   <p className="mt-1 whitespace-pre-wrap text-slate-800">
-                    {draft.accepted_answer_en || "—"}
+                    {(medium === "si"
+                      ? draft.accepted_answer_si
+                      : draft.accepted_answer_en) || "—"}
                   </p>
-                  {draft.accepted_answer_si && (
-                    <p className="mt-2 whitespace-pre-wrap text-slate-700">
-                      {draft.accepted_answer_si}
-                    </p>
-                  )}
                 </div>
               )}
 
-              {(draft.explanation_en || draft.explanation_si) && (
+              {(medium === "si" ? draft.explanation_si : draft.explanation_en) && (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Explanation
                   </p>
-                  {draft.explanation_en && (
-                    <p className="mt-1 whitespace-pre-wrap text-slate-700">
-                      {draft.explanation_en}
-                    </p>
-                  )}
-                  {draft.explanation_si && (
-                    <p className="mt-2 whitespace-pre-wrap text-slate-600">
-                      {draft.explanation_si}
-                    </p>
-                  )}
+                  <p className="mt-1 whitespace-pre-wrap text-slate-700">
+                    {medium === "si" ? draft.explanation_si : draft.explanation_en}
+                  </p>
                 </div>
               )}
             </div>

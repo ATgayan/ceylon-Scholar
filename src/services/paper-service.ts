@@ -28,7 +28,7 @@ export async function listPapers(
   let query = supabase
     .from("question_sets")
     .select(
-      "id, subject_id, set_type, title_en, title_si, exam_type, year, paper_number, grade_level, is_published, created_at, subjects(id, code, name_en, name_si)",
+      "id, subject_id, set_type, medium, title_en, title_si, exam_type, year, paper_number, grade_level, is_published, created_at, subjects(id, code, name_en, name_si)",
       { count: "exact" }
     )
     .order("year", { ascending: false, nullsFirst: false })
@@ -97,11 +97,11 @@ export async function listPapers(
 
 export async function getAllPapersSimple(
   setType?: SetType
-): Promise<Pick<QuestionSet, "id" | "title_en" | "set_type" | "year" | "subject_id">[]> {
+): Promise<Pick<QuestionSet, "id" | "title_en" | "title_si" | "set_type" | "medium" | "year" | "subject_id">[]> {
   const { supabase } = await requireAdminAction();
   let query = supabase
     .from("question_sets")
-    .select("id, title_en, set_type, year, subject_id")
+    .select("id, title_en, title_si, set_type, medium, year, subject_id")
     .order("year", { ascending: false, nullsFirst: false })
     .order("title_en", { ascending: true });
 
@@ -113,7 +113,7 @@ export async function getAllPapersSimple(
   if (error) throw error;
   return (data ?? []) as Pick<
     QuestionSet,
-    "id" | "title_en" | "set_type" | "year" | "subject_id"
+    "id" | "title_en" | "title_si" | "set_type" | "medium" | "year" | "subject_id"
   >[];
 }
 
@@ -123,7 +123,7 @@ export async function getPaperById(id: string): Promise<QuestionSet | null> {
     supabase
       .from("question_sets")
       .select(
-        "id, subject_id, set_type, title_en, title_si, exam_type, year, paper_number, grade_level, is_published, created_at, subjects(id, code, name_en, name_si)"
+        "id, subject_id, set_type, medium, title_en, title_si, exam_type, year, paper_number, grade_level, is_published, created_at, subjects(id, code, name_en, name_si)"
       )
       .eq("id", id)
       .maybeSingle(),
@@ -147,12 +147,14 @@ export async function getPaperById(id: string): Promise<QuestionSet | null> {
 
 export async function createPaper(input: PaperInput): Promise<QuestionSet> {
   const { supabase, admin } = await requireAdminAction();
+  const resolvedTitleEn = input.title_en?.trim() || input.title_si?.trim() || "";
   const { data, error } = await supabase
     .from("question_sets")
     .insert({
       subject_id: input.subject_id,
       set_type: input.set_type,
-      title_en: input.title_en,
+      medium: input.medium,
+      title_en: resolvedTitleEn,
       title_si: input.title_si || null,
       exam_type: input.exam_type,
       year: typeof input.year === "number" ? input.year : null,
@@ -170,7 +172,7 @@ export async function createPaper(input: PaperInput): Promise<QuestionSet> {
     entity_type: "paper",
     entity_id: data.id,
     entity_title: data.title_en,
-    metadata: { set_type: data.set_type, year: data.year },
+    metadata: { set_type: data.set_type, medium: data.medium, year: data.year },
   });
 
   return data as QuestionSet;
@@ -178,12 +180,14 @@ export async function createPaper(input: PaperInput): Promise<QuestionSet> {
 
 export async function updatePaper(id: string, input: PaperInput): Promise<QuestionSet> {
   const { supabase, admin } = await requireAdminAction();
+  const resolvedTitleEn = input.title_en?.trim() || input.title_si?.trim() || "";
   const { data, error } = await supabase
     .from("question_sets")
     .update({
       subject_id: input.subject_id,
       set_type: input.set_type,
-      title_en: input.title_en,
+      medium: input.medium,
+      title_en: resolvedTitleEn,
       title_si: input.title_si || null,
       exam_type: input.exam_type,
       year: typeof input.year === "number" ? input.year : null,
@@ -253,6 +257,7 @@ export async function duplicatePaper(id: string): Promise<QuestionSet> {
     .insert({
       subject_id: original.subject_id,
       set_type: original.set_type,
+      medium: original.medium ?? "en",
       title_en: `${original.title_en} (Copy)`,
       title_si: original.title_si ? `${original.title_si} (පිටපත)` : null,
       exam_type: original.exam_type,

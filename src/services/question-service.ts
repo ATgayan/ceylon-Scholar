@@ -134,13 +134,15 @@ export async function saveQuestionWithRelations(
   let questionId = input.id;
   const isNew = !questionId;
 
+  const resolvedQuestionEn = input.question_en?.trim() || input.question_si?.trim() || "";
+
   if (isNew) {
     const { data, error } = await supabase
       .from("questions")
       .insert({
         question_set_id: input.question_set_id,
         question_number: input.question_number,
-        question_en: input.question_en,
+        question_en: resolvedQuestionEn,
         question_si: input.question_si || null,
         question_type: input.question_type,
         marks: input.marks,
@@ -156,7 +158,7 @@ export async function saveQuestionWithRelations(
       .from("questions")
       .update({
         question_number: input.question_number,
-        question_en: input.question_en,
+        question_en: resolvedQuestionEn,
         question_si: input.question_si || null,
         question_type: input.question_type,
         marks: input.marks,
@@ -182,7 +184,7 @@ export async function saveQuestionWithRelations(
         nonEmptyOptions.map((opt) => ({
           question_id: questionId,
           option_key: opt.option_key,
-          option_en: opt.option_en,
+          option_en: opt.option_en.trim() || opt.option_si?.trim() || "",
           option_si: opt.option_si || null,
         }))
       );
@@ -237,7 +239,7 @@ export async function saveQuestionWithRelations(
     action: isNew ? "created" : "updated",
     entity_type: "question",
     entity_id: questionId,
-    entity_title: `Q${input.question_number}: ${input.question_en.slice(0, 60)}`,
+    entity_title: `Q${input.question_number}: ${resolvedQuestionEn.slice(0, 60)}`,
     metadata: {
       question_set_id: input.question_set_id,
       question_type: input.question_type,
@@ -255,6 +257,187 @@ export async function saveQuestionWithRelations(
   }
 
   return normalizeQuestion(fresh as Record<string, unknown>);
+}
+
+export async function saveBulkQuestionsWithRelations(
+  questionSetId: string,
+  inputs: QuestionInput[]
+): Promise<QuestionFull[]> {
+  const { supabase, admin } = await requireAdminAction();
+  if (inputs.length === 0) return [];
+
+  // 1. Check for duplicate question numbers within the batch
+  const seen = new Set<number>();
+  const batchDupes = new Set<number>();
+  for (const item of inputs) {
+    if (seen.has(item.question_number)) {
+      batchDupes.add(item.question_number);
+    }
+    seen.add(item.question_number);
+  }
+  if (batchDupes.size > 0) {
+    const list = Array.from(batchDupes)
+      .sort((a, b) => a - b)
+      .map((n) => `#${n}`)
+      .join(", ");
+    throw new Error(`Duplicate question numbers in JSON batch: ${list}.`);
+  }
+
+  // 2. Check for collisions with existing questions in this paper
+  const numbers = inputs.map((q) => q.question_number);
+  const { data: existingRows, error: existingError } = await supabase
+    .from("questions")
+    .select("question_number")
+    .eq("question_set_id", questionSetId)
+    .in("question_number", numbers);
+
+  if (existingError) throw formatDbError(existingError);
+
+  if (existingRows && existingRows.length > 0) {
+    const conflicts = existingRows
+      .map((r) => `#${r.question_number}`)
+      .join(", ");
+    throw new Error(
+      `Question number(s) already exist in this paper: ${conflicts}. Renumber or use auto-numbering before submitting.`
+    );
+  }
+
+  // 3. Batch insert questions
+  const sortedInputs = [...inputs].sort(
+    (a, b) => a.question_number - b.question_number
+  );
+
+  const { data: insertedQuestions, error: insertError } = await supabase
+    .from("questions")
+    .insert(
+      sortedInputs.map((input) => ({
+        question_set_id: questionSetId,
+        question_number: input.question_number,
+        question_en: input.question_en?.trim() || input.question_si?.trim() || "",
+        question_si: input.question_si || null,
+        question_type: input.question_type,
+        marks: input.marks,
+        image_path: input.image_path || null,
+      }))
+    )
+    .select();
+
+  if (insertError || !insertedQuestions) {
+    throw insertError
+      ? formatDbError(insertError)
+      : new Error("Failed to insert questions.");
+  }
+
+  const idByNumber = new Map<number, string>(
+    insertedQuestions.map((row) => [row.question_number, row.id])
+  );
+
+  // 4. Batch insert MCQ options
+  const optionsToInsert: {
+    question_id: string;
+    option_key: string;
+    option_en: string;
+    option_si: string | null;
+  }[] = [];
+
+  // 5. Batch insert answers & explanations
+  const answersToInsert: {
+    question_id: string;
+    correct_option_key: string | null;
+    accepted_answer_en: string | null;
+    accepted_answer_si: string | null;
+    explanation_en: string | null;
+    explanation_si: string | null;
+  }[] = [];
+
+  for (const input of sortedInputs) {
+    const qId = idByNumber.get(input.question_number);
+    if (!qId) continue;
+
+    if (input.question_type === "mcq" && input.options && input.options.length > 0) {
+      for (const opt of input.options) {
+        if (
+          opt.option_en.trim().length > 0 ||
+          (opt.option_si?.trim().length ?? 0) > 0
+        ) {
+          optionsToInsert.push({
+            question_id: qId,
+            option_key: opt.option_key,
+            option_en: opt.option_en.trim() || opt.option_si?.trim() || "",
+            option_si: opt.option_si || null,
+          });
+        }
+      }
+    }
+
+    const correctOption =
+      input.question_type === "mcq"
+        ? (input.options ?? []).find((o) => o.is_correct)
+        : undefined;
+    const correctOptionKey =
+      input.question_type === "mcq" ? (correctOption?.option_key ?? null) : null;
+    const acceptedEn =
+      input.question_type === "mcq" ? null : input.accepted_answer_en || null;
+    const acceptedSi =
+      input.question_type === "mcq" ? null : input.accepted_answer_si || null;
+
+    const hasAnswerData = Boolean(
+      correctOptionKey ||
+        acceptedEn ||
+        acceptedSi ||
+        input.explanation_en?.trim() ||
+        input.explanation_si?.trim()
+    );
+
+    if (hasAnswerData) {
+      answersToInsert.push({
+        question_id: qId,
+        correct_option_key: correctOptionKey,
+        accepted_answer_en: acceptedEn,
+        accepted_answer_si: acceptedSi,
+        explanation_en: input.explanation_en || null,
+        explanation_si: input.explanation_si || null,
+      });
+    }
+  }
+
+  if (optionsToInsert.length > 0) {
+    const { error: optError } = await supabase
+      .from("question_options")
+      .insert(optionsToInsert);
+    if (optError) throw formatDbError(optError);
+  }
+
+  if (answersToInsert.length > 0) {
+    const { error: ansError } = await supabase
+      .from("question_answers")
+      .insert(answersToInsert);
+    if (ansError) throw formatDbError(ansError);
+  }
+
+  await logAdminActivity(supabase, admin, {
+    action: "created",
+    entity_type: "question",
+    entity_id: questionSetId,
+    entity_title: `Bulk imported ${insertedQuestions.length} questions (Q${sortedInputs[0].question_number}–Q${sortedInputs[sortedInputs.length - 1].question_number})`,
+    metadata: {
+      question_set_id: questionSetId,
+      count: insertedQuestions.length,
+    },
+  });
+
+  const insertedIds = insertedQuestions.map((q) => q.id);
+  const { data: freshRows, error: freshError } = await supabase
+    .from("questions")
+    .select("*, question_options(*), question_answers(*)")
+    .in("id", insertedIds)
+    .order("question_number", { ascending: true });
+
+  if (freshError || !freshRows) {
+    throw freshError ?? new Error("Questions saved, but failed to reload records.");
+  }
+
+  return freshRows.map((row) => normalizeQuestion(row as Record<string, unknown>));
 }
 
 export async function duplicateQuestion(id: string): Promise<QuestionFull> {

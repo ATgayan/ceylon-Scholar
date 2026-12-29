@@ -7,6 +7,7 @@ export type Json =
   | Json[];
 
 export type SetType = "past" | "model";
+export type PaperMedium = "si" | "en";
 export type QuestionType = "mcq" | "short_answer" | "essay";
 export type OptionKey = "A" | "B" | "C" | "D" | "E";
 export type AdminRole = "super_admin" | "editor";
@@ -25,6 +26,7 @@ export interface QuestionSet {
   id: string;
   subject_id: string;
   set_type: SetType;
+  medium?: PaperMedium;
   title_en: string;
   title_si: string | null;
   exam_type: string;

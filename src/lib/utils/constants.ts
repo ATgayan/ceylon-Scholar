@@ -1,6 +1,16 @@
-import type { OptionKey, QuestionType, SetType } from "@/types/database.types";
+import type { OptionKey, PaperMedium, QuestionType, SetType } from "@/types/database.types";
 
 export const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D", "E"];
+
+export const PAPER_MEDIUMS = [
+  { value: "en", label: "English Medium" },
+  { value: "si", label: "Sinhala Medium" },
+] as const;
+
+export const PAPER_MEDIUM_LABELS: Record<PaperMedium, string> = {
+  en: "English",
+  si: "Sinhala",
+};
 
 export const EXAM_TYPES = [
   { value: "AL", label: "G.C.E. A/L" },

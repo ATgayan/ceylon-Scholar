@@ -17,6 +17,7 @@ import {
   deleteQuestion,
   duplicateQuestion,
   reorderQuestions,
+  saveBulkQuestionsWithRelations,
   saveQuestionWithRelations,
   type QuestionFull,
 } from "@/services/question-service";
@@ -31,10 +32,12 @@ import {
   type MediaBucket,
 } from "@/services/media-service";
 import {
+  bulkQuestionsSchema,
   noteSchema,
   paperSchema,
   questionSchema,
   subjectSchema,
+  type BulkQuestionsInput,
   type NoteInput,
   type PaperInput,
   type QuestionInput,
@@ -161,6 +164,32 @@ export async function saveQuestionAction(
   }
   try {
     const result = await saveQuestionWithRelations(parsed.data);
+    revalidatePath("/dashboard/questions");
+    revalidatePath("/dashboard/past-papers");
+    revalidatePath("/dashboard/model-papers");
+    revalidatePath("/dashboard");
+    return { success: true, data: result };
+  } catch (err) {
+    return { success: false, error: getReadableError(err) };
+  }
+}
+
+export async function saveBulkQuestionsAction(
+  input: BulkQuestionsInput
+): Promise<ActionResult<QuestionFull[]>> {
+  const parsed = bulkQuestionsSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Please check your JSON questions.",
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+  try {
+    const result = await saveBulkQuestionsWithRelations(
+      parsed.data.question_set_id,
+      parsed.data.questions
+    );
     revalidatePath("/dashboard/questions");
     revalidatePath("/dashboard/past-papers");
     revalidatePath("/dashboard/model-papers");
